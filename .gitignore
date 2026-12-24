@@ -12,6 +12,7 @@ dbt/logs/
 dbt/dbt_packages/
 .DS_Store
 mlruns/
+mlflow.db
 spark-warehouse/
 metastore_db/
 derby.log

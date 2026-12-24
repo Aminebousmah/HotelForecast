@@ -15,9 +15,9 @@ EXPERIMENT = "hotelforecast"
 
 
 def log_backtest(results: pd.DataFrame, reports_dir: Path) -> str:
-    """Returns the parent run id. Uses MLFLOW_TRACKING_URI, or a local folder without it."""
+    """Returns the parent run id. Uses MLFLOW_TRACKING_URI, or a local SQLite file without it."""
     if "MLFLOW_TRACKING_URI" not in os.environ:
-        mlflow.set_tracking_uri(Path("mlruns").resolve().as_uri())
+        mlflow.set_tracking_uri(f"sqlite:///{Path('mlflow.db').resolve().as_posix()}")
     mlflow.set_experiment(EXPERIMENT)
     horizons = [7, 30, 90]
     table = bt.accuracy_by_horizon(results, horizons)

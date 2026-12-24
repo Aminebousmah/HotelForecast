@@ -20,6 +20,8 @@ dependencies = [
     "plotly>=5.20",
     "clickhouse-connect>=0.7",
     "mlflow-skinny>=2.16",
+    "sqlalchemy>=2",  # MLflow's local store
+    "alembic>=1.13",
 ]
 
 [project.scripts]
