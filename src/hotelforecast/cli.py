@@ -83,6 +83,7 @@ def load_command(host: str = "localhost", port: int = 8123) -> None:
 def backtest_command(
     horizons: str = typer.Option("7,30,90", help="Horizons rapportés."),
     folds: int = typer.Option(6, help="Nombre d'origines glissantes."),
+    track: bool = typer.Option(False, help="Enregistre le run dans MLflow."),
 ) -> None:
     """Lance l'évaluation à origine glissante et régénère les rapports."""
     world = load_world(DATA_DIR)
@@ -90,9 +91,47 @@ def backtest_command(
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     results.to_parquet(OUTPUT_DIR / "backtest.parquet", index=False)
     bt.write_reports(results, world, REPORTS_DIR, [int(h) for h in horizons.split(",")])
+    if track:
+        from hotelforecast.tracking import log_backtest
+
+        typer.echo(f"Run MLflow : {log_backtest(results, REPORTS_DIR)}")
     typer.echo(f"Couverture de l'intervalle à 80 % : {bt.interval_coverage(results):.1%}")
     typer.echo(f"Écart de cohérence groupe/hôtels : {bt.group_coherence_gap(results, world):.6f}")
     typer.echo((REPORTS_DIR / "accuracy_by_horizon.csv").read_text(encoding="utf-8"))
+
+
+@app.command("lakehouse")
+def lakehouse_command(
+    root: Path = typer.Option(Path("data/lakehouse"), help="Racine du lakehouse."),
+    batch_id: str = typer.Option("initial", help="Identifiant du lot, rejouable sans doublon."),
+) -> None:
+    """Construit bronze, silver et gold avec Spark et Delta Lake."""
+    from hotelforecast.lakehouse import medallion as m
+    from hotelforecast.lakehouse.session import get_spark
+
+    world_end = pd.read_parquet(DATA_DIR / "dim_date.parquet")["date"].max()
+    spark = get_spark()
+    layout = m.Layout(root.resolve().as_posix())
+    source = (DATA_DIR / "reservations.parquet").resolve().as_posix()
+    typer.echo(f"bronze : {m.ingest_bronze(spark, source, layout, batch_id):,} lignes")
+    typer.echo(f"silver : {m.build_silver(spark, layout, batch_id)}")
+    typer.echo(f"gold   : {m.build_gold(spark, layout, str(world_end.date()))}")
+
+
+@app.command("foundation")
+def foundation_command(
+    folds: int = typer.Option(6, help="Nombre d'origines glissantes."),
+) -> None:
+    """Évalue Chronos-Bolt, sans entraînement, sur les mêmes origines que le backtest."""
+    from hotelforecast.models import foundation
+
+    world = load_world(DATA_DIR)
+    results = foundation.run(world, foundation.load_pipeline(), folds)
+    table = foundation.accuracy(results, [7, 30, 90])
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    table.to_csv(REPORTS_DIR / "foundation_model.csv", index=False)
+    typer.echo(f"Couverture à 80 % : {bt.interval_coverage(results):.1%}")
+    typer.echo(table.to_string(index=False))
 
 
 @app.command("report")
