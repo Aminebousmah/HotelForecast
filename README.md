@@ -6,6 +6,11 @@ Outil de prévision de la demande hôtelière par séries temporelles : chambres
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![LightGBM](https://img.shields.io/badge/LightGBM-4-02569B)
+![Chronos](https://img.shields.io/badge/Chronos--Bolt-modèle_de_fondation-EE4C2C?logo=pytorch&logoColor=white)
+![PySpark](https://img.shields.io/badge/PySpark-3.5-E25A1C?logo=apachespark&logoColor=white)
+![Delta Lake](https://img.shields.io/badge/Delta_Lake-lakehouse-00ADD4?logo=databricks&logoColor=white)
+![Databricks](https://img.shields.io/badge/Databricks-Asset_Bundle-FF3621?logo=databricks&logoColor=white)
+![MLflow](https://img.shields.io/badge/MLflow-suivi-0194E2?logo=mlflow&logoColor=white)
 ![ClickHouse](https://img.shields.io/badge/ClickHouse-24.8-FFCC01?logo=clickhouse&logoColor=black)
 ![dbt](https://img.shields.io/badge/dbt-clickhouse-FF694B?logo=dbt&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B?logo=streamlit&logoColor=white)
@@ -26,6 +31,23 @@ flowchart LR
 ```
 
 HotelForecast repère les nuits sous tension, NoShow décide du niveau de surréservation. Sur le test de NoShow, le tiers de nuits que ce projet juge sous tension concentre 82 % du gain de surréservation.
+
+## L'architecture
+
+```mermaid
+flowchart LR
+    S["Journal de réservations<br/>4,3 M de demandes"] --> BR
+    subgraph LH["Lakehouse Delta, calculé par PySpark"]
+        BR["Bronze<br/>lots bruts"] --> SI["Silver<br/>règles, MERGE"] --> GO["Gold<br/>nuits et courbe de réservation"]
+        BR -.-> Q["Quarantaine"]
+    end
+    S --> F["Features à date de prévision"]
+    F --> L["LightGBM quantile"]
+    F --> C["Chronos-Bolt<br/>sans entraînement"]
+    L --> M["Backtest à origine glissante<br/>MLflow"]
+    C --> M
+    M --> CH["ClickHouse + dbt<br/>modèle en étoile"] --> ST["Streamlit"]
+```
 
 ## Résultats
 
@@ -48,6 +70,18 @@ Six origines de prévision, du 26/12/2024 au 02/10/2025, soit 32 400 prévisions
 - **ADR et RevPAR :** WAPE de 2,9 % sur l'ADR et de 11,2 % sur le RevPAR, tous horizons confondus.
 
 ![Un hôtel sur 90 jours](reports/figures/hotel_example.png)
+
+### Face à un modèle de fondation
+
+Chronos-Bolt est un modèle de séries temporelles pré-entraîné. Il est évalué ici **sans aucun entraînement** sur ces hôtels, avec les mêmes origines et les mêmes nuits :
+
+| WAPE | J+7 | J+30 | J+90 |
+|---|---:|---:|---:|
+| **LightGBM global** | **4,6 %** | **9,1 %** | **11,6 %** |
+| Chronos-Bolt, sans entraînement | 10,7 % | 12,1 % | 12,6 % |
+| Naïve Y-1 alignée | 14,4 % | 15,3 % | 15,5 % |
+
+Il bat toutes les méthodes statistiques sans rien savoir du métier. LightGBM garde une large avance à court terme parce qu'il voit le portefeuille de réservations. À J+90, ce portefeuille est presque vide et l'écart tombe à un point ([ADR 0005](docs/adr/0005-modele-de-fondation.md)).
 
 ### Où se trompe-t-on ?
 
@@ -97,7 +131,22 @@ Pour alimenter le modèle en étoile dans ClickHouse :
 ```bash
 docker compose up -d clickhouse
 uv run hotelforecast load
-cd dbt && uv run dbt build --profiles-dir . && cd ..
+cd dbt && uv run --group dbt dbt build --profiles-dir . && cd ..
+```
+
+Pour construire le lakehouse, avec Java 17 :
+
+```bash
+uv sync --extra lakehouse
+uv run hotelforecast lakehouse
+```
+
+Pour évaluer le modèle de fondation, et suivre les essais dans MLflow :
+
+```bash
+uv sync --extra deep
+uv run hotelforecast foundation
+uv run hotelforecast backtest --track
 ```
 
 Pour produire le contrat lu par NoShow :
@@ -115,23 +164,28 @@ uv run hotelforecast export-bookings --hotels 12
 - **Le RMS de référence.** Un pick-up additif classique, aveugle au calendrier des événements, avec un biais propre à chaque hôtel. Il réagit au portefeuille, sans le bruit artificiel qui le rendrait facile à battre.
 - **Le modèle.** Un LightGBM quantile global, une ligne par hôtel × origine × horizon : portefeuille, rythme de réservation, pick-up, Y-1 et Y-2 alignés sur le jour de semaine (364 jours), calendrier.
 - **Le backtesting.** Origine glissante uniquement. Un test réécrit tout ce qui suit l'origine et vérifie que les features ne bougent pas.
+- **Le lakehouse.** Le journal de réservations traverse trois couches Delta. Rejouer un lot ne change rien, une correction tardive remplace l'ancienne ligne, et une ligne invalide part en quarantaine avec son motif. Les tables gold sont comparées aux tableaux du simulateur **cellule par cellule** : aucun écart sur 88 330 cellules de courbe de réservation, pour deux hôtels sur un an.
+- **Le cloud.** Le même package est décrit comme un job Databricks (`databricks.yml`).
 - **Les garde-fous.** Prévisions plafonnées à la capacité et positives, quantiles ordonnés, comparaison systématique à la naïve et au RMS.
 
 ```
 src/hotelforecast/
   simulate.py     générateur déterministe
   features.py     features à date de prévision
-  models/         baseline, stats, lgbm, reconcile
+  models/         baseline, stats, lgbm, reconcile, foundation
+  lakehouse/      session Spark, couches bronze, silver, gold, job
+  tracking.py     suivi MLflow
   backtest.py     évaluation à origine glissante
   metrics.py      WAPE, MAPE, sMAPE, biais, couverture
   contract.py     contrat de prévision pour NoShow
   report.py       figures du README
 dbt/              staging -> marts (fact_daily_hotel, fact_forecast, fact_accuracy)
 app/              dashboard Streamlit
+databricks.yml    job Databricks (Asset Bundle)
 docs/adr/         décisions d'architecture
 ```
 
-Décisions documentées : [LightGBM global](docs/adr/0001-lightgbm-global.md), [ClickHouse](docs/adr/0002-clickhouse.md), [WAPE](docs/adr/0003-wape.md).
+Décisions documentées : [LightGBM global](docs/adr/0001-lightgbm-global.md), [ClickHouse](docs/adr/0002-clickhouse.md), [WAPE](docs/adr/0003-wape.md), [lakehouse Delta](docs/adr/0004-lakehouse-delta.md), [modèle de fondation](docs/adr/0005-modele-de-fondation.md).
 
 ## Limites
 
@@ -139,6 +193,8 @@ Décisions documentées : [LightGBM global](docs/adr/0001-lightgbm-global.md), [
 - **RMS simulé.** Le gain contre le RMS dépend de la façon dont je l'ai construit. Ce n'est pas une comparaison avec un produit du marché.
 - **Demande censurée.** La cible est plafonnée à la capacité. La demande refusée est connue ici parce que le simulateur l'enregistre, ce qu'un hôtel réel observe mal.
 - **Peu d'origines.** Six origines couvrent une seule année : la stabilité des résultats d'une année à l'autre n'est pas testée.
+- **Databricks jamais déployé.** La configuration est validée contre le schéma officiel, mais aucun espace de travail n'est rattaché au projet.
+- **Le modèle ne lit pas encore les tables gold.** Il utilise toujours les tableaux du simulateur, dont l'égalité avec les tables gold est testée.
 - **Intervalles.** La couverture de 76,4 % reste sous les 80 % visés.
 
 ## Licence

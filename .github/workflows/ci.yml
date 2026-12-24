@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   checks:
@@ -11,8 +15,73 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv python install 3.12
       - run: uv sync
       - run: uv run ruff check .
       - run: uv run mypy src
       - run: uv run pytest -q
+
+  lakehouse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --extra lakehouse
+      - run: uv run pytest -q tests/test_lakehouse.py
+      # The full group, 60 hotels over 4 years, from the raw log to the gold tables
+      - run: uv run hotelforecast simulate
+      - run: uv run hotelforecast lakehouse
+        env:
+          SPARK_DRIVER_MEMORY: 6g
+          SPARK_MASTER: local[4]
+      - name: The job entry point used by Databricks runs too
+        run: >
+          uv run hotelforecast-lakehouse --source data/synthetic/reservations.parquet
+          --root data/lakehouse_job --layers bronze,silver,gold --last-night 2025-12-31
+        env:
+          SPARK_DRIVER_MEMORY: 6g
+
+  foundation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --extra deep
+      - run: uv run pytest -q tests/test_foundation.py
+      - run: uv run hotelforecast simulate
+      - run: uv run hotelforecast foundation
+      - uses: actions/upload-artifact@v4
+        with:
+          name: foundation-model
+          path: reports/foundation_model.csv
+
+  bundle:
+    # No workspace is needed: the bundle is checked against the schema the CLI itself publishes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: databricks/setup-cli@main
+      - uses: astral-sh/setup-uv@v5
+      - run: databricks bundle schema > /tmp/bundle.json
+      - run: uvx check-jsonschema --schemafile /tmp/bundle.json databricks.yml resources/*.yml
+
+  warehouse:
+    runs-on: ubuntu-latest
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:24.8
+        env:
+          CLICKHOUSE_SKIP_USER_SETUP: 1
+        ports: ["8123:8123"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --group dbt
+      - run: uv run hotelforecast simulate --hotels 12
+      - run: uv run hotelforecast backtest --folds 1 --track
+      - run: uv run hotelforecast load
+      - run: uv run dbt build --profiles-dir .
+        working-directory: dbt

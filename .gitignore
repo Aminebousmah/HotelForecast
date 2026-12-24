@@ -11,3 +11,8 @@ dbt/target/
 dbt/logs/
 dbt/dbt_packages/
 .DS_Store
+mlruns/
+spark-warehouse/
+metastore_db/
+derby.log
+dist/

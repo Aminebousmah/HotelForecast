@@ -19,13 +19,26 @@ dependencies = [
     "streamlit>=1.35",
     "plotly>=5.20",
     "clickhouse-connect>=0.7",
+    "mlflow-skinny>=2.16",
 ]
 
 [project.scripts]
 hotelforecast = "hotelforecast.cli:app"
+hotelforecast-lakehouse = "hotelforecast.lakehouse.job:main"
+
+[project.optional-dependencies]
+lakehouse = [
+    "delta-spark>=3.2,<3.4",
+    "pyspark>=3.5,<3.6",
+]
+deep = [
+    "chronos-forecasting>=1.4,<2",
+    "torch>=2.4",
+]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10", "pre-commit>=3.7", "dbt-clickhouse>=1.8"]
+dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10", "pre-commit>=3.7"]
+dbt = ["dbt-clickhouse>=1.8", "dbt-core>=1.8,<1.11"]
 
 [build-system]
 requires = ["hatchling"]
@@ -51,3 +64,12 @@ files = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# CPU wheels only: the CUDA ones weigh several gigabytes and nothing here needs them
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

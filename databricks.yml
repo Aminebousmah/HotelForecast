@@ -1,0 +1,32 @@
+# Databricks Asset Bundle: the same package, deployed as a serverless job.
+#   databricks bundle deploy -t dev && databricks bundle run lakehouse -t dev
+bundle:
+  name: hotelforecast
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog catalog holding the volumes
+    default: main
+  schema:
+    description: Schema holding the landing and lakehouse volumes
+    default: hotelforecast
+
+artifacts:
+  hotelforecast:
+    type: whl
+    build: uv build --wheel
+    path: .
+
+targets:
+  dev:
+    mode: development
+    default: true
+  prod:
+    mode: production
+    variables:
+      schema: hotelforecast_prod
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}

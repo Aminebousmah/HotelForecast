@@ -1,0 +1,65 @@
+resources:
+  schemas:
+    hotelforecast:
+      catalog_name: ${var.catalog}
+      name: ${var.schema}
+
+  volumes:
+    landing:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.hotelforecast.name}
+      name: landing
+    lakehouse:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.hotelforecast.name}
+      name: lakehouse
+
+  jobs:
+    lakehouse:
+      name: hotelforecast-lakehouse
+      schedule:
+        quartz_cron_expression: "0 0 4 * * ?"
+        timezone_id: Europe/Paris
+        pause_status: PAUSED
+      parameters:
+        - name: batch_id
+          default: "{{job.start_time.iso_date}}"
+      tasks:
+        - task_key: bronze
+          environment_key: default
+          python_wheel_task:
+            package_name: hotelforecast
+            entry_point: hotelforecast-lakehouse
+            parameters:
+              - --source=/Volumes/${var.catalog}/${var.schema}/landing/reservations.parquet
+              - --root=/Volumes/${var.catalog}/${var.schema}/lakehouse
+              - --batch-id={{job.parameters.batch_id}}
+              - --layers=bronze
+        - task_key: silver
+          depends_on: [{ task_key: bronze }]
+          environment_key: default
+          python_wheel_task:
+            package_name: hotelforecast
+            entry_point: hotelforecast-lakehouse
+            parameters:
+              - --source=/Volumes/${var.catalog}/${var.schema}/landing/reservations.parquet
+              - --root=/Volumes/${var.catalog}/${var.schema}/lakehouse
+              - --batch-id={{job.parameters.batch_id}}
+              - --layers=silver
+        - task_key: gold
+          depends_on: [{ task_key: silver }]
+          environment_key: default
+          python_wheel_task:
+            package_name: hotelforecast
+            entry_point: hotelforecast-lakehouse
+            parameters:
+              - --source=/Volumes/${var.catalog}/${var.schema}/landing/reservations.parquet
+              - --root=/Volumes/${var.catalog}/${var.schema}/lakehouse
+              - --batch-id={{job.parameters.batch_id}}
+              - --layers=gold
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "2"
+            dependencies:
+              - ./dist/*.whl
