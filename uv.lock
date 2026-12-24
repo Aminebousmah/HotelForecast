@@ -834,6 +834,7 @@ deep = [
 lakehouse = [
     { name = "delta-spark" },
     { name = "pyspark" },
+    { name = "setuptools" },
 ]
 
 [package.dev-dependencies]
@@ -863,6 +864,7 @@ requires-dist = [
     { name = "pyarrow", specifier = ">=15" },
     { name = "pyspark", marker = "extra == 'lakehouse'", specifier = ">=3.5,<3.6" },
     { name = "scikit-learn", specifier = ">=1.5" },
+    { name = "setuptools", marker = "extra == 'lakehouse'", specifier = ">=75" },
     { name = "statsforecast", specifier = ">=1.7" },
     { name = "streamlit", specifier = ">=1.35" },
     { name = "torch", marker = "extra == 'deep'", specifier = ">=2.4", index = "https://download.pytorch.org/whl/cpu" },

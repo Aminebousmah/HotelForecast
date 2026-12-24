@@ -30,6 +30,7 @@ hotelforecast-lakehouse = "hotelforecast.lakehouse.job:main"
 lakehouse = [
     "delta-spark>=3.2,<3.4",
     "pyspark>=3.5,<3.6",
+    "setuptools>=75",  # distutils, still imported by PySpark 3.5
 ]
 deep = [
     "chronos-forecasting>=1.4,<2",
