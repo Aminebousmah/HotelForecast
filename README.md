@@ -18,6 +18,8 @@ Outil de prévision de la demande hôtelière par séries temporelles : chambres
 
 > **Toutes les données sont fictives.** Le groupe, ses hôtels et ses réservations sortent d'un générateur déterministe inclus dans ce dépôt.
 
+**Sommaire** : [Le duo HotelForecast + NoShow](#le-duo-hotelforecast--noshow) · [L'architecture](#larchitecture) · [Résultats](#résultats) · [Démarrage](#démarrage) · [Comment c'est construit](#comment-cest-construit) · [Limites](#limites)
+
 ## Le duo HotelForecast + NoShow
 
 Ce projet forme une paire avec [NoShow](https://github.com/Aminebousmah/NoShow). Les deux partagent le même groupe fictif et répondent à deux questions différentes :
